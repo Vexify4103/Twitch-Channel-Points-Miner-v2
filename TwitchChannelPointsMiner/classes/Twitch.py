@@ -101,8 +101,8 @@ class Twitch(object):
         self.auth_monitor = AuthMonitor(self.__auth_alert)
         self.drop_hunter = None
         # Twitch keeps listing some claimed drops as claimable (e.g. when the
-        # game account isn't linked); claim each one once per session.
-        self.claimed_drop_instances = set()
+        # game account isn't linked). Retry those once an hour, not every scan.
+        self.claimed_drop_instances = {}  # drop instance id -> last claim time
         self.twilight_build_id_pattern = re.compile(
             r'window\.__twilightBuildID\s*=\s*"([0-9a-fA-F]{8}-[0-9a-fA-F]{4}-[0-9a-fA-F]{4}-[0-9a-fA-F]{4}-[0-9a-fA-F]{12})"'
         )
@@ -1039,13 +1039,11 @@ class Twitch(object):
                     for drop_dict in campaign["timeBasedDrops"]:
                         drop = Drop(drop_dict)
                         drop.update(drop_dict["self"])
-                        if (
-                            drop.is_claimable is True
-                            and drop.drop_instance_id not in self.claimed_drop_instances
-                        ):
+                        last_claim = self.claimed_drop_instances.get(drop.drop_instance_id, 0)
+                        if drop.is_claimable is True and time.time() - last_claim > 3600:
                             drop.is_claimed = self.claim_drop(drop)
                             if drop.is_claimed:
-                                self.claimed_drop_instances.add(drop.drop_instance_id)
+                                self.claimed_drop_instances[drop.drop_instance_id] = time.time()
                             time.sleep(random.uniform(5, 10))
 
     def sync_campaigns(self, streamers, chunk_size=3):
