@@ -69,6 +69,8 @@ class TwitchChannelPointsMiner:
         "original_streamers",
         "logs_file",
         "queue_listener",
+        "drop_hunter_settings",
+        "drop_hunter_thread",
     ]
 
     def __init__(
@@ -85,6 +87,8 @@ class TwitchChannelPointsMiner:
         logger_settings: LoggerSettings = LoggerSettings(),
         # Default values for all streamers
         streamer_settings: StreamerSettings = StreamerSettings(),
+        # Look for live channels for these drops (see classes/DropHunter.py)
+        drop_hunter=None,
     ):
         # Fixes TypeError: 'NoneType' object is not subscriptable
         if not username or username == "your-twitch-username":
@@ -140,6 +144,8 @@ class TwitchChannelPointsMiner:
         self.twitch = Twitch(self.username, user_agent, password)
 
         self.claim_drops_startup = claim_drops_startup
+        self.drop_hunter_settings = drop_hunter
+        self.drop_hunter_thread = None
         self.priority = priority if isinstance(priority, list) else [priority]
 
         self.streamers: list[Streamer] = []
@@ -326,6 +332,18 @@ class TwitchChannelPointsMiner:
                 self.sync_campaigns_thread.name = "Sync campaigns/inventory"
                 self.sync_campaigns_thread.start()
                 time.sleep(30)
+
+            if self.drop_hunter_settings is not None and self.drop_hunter_settings.games:
+                from TwitchChannelPointsMiner.classes.DropHunter import DropHunter
+
+                self.twitch.drop_hunter = DropHunter(
+                    self.twitch, self.drop_hunter_settings, self.streamers
+                )
+                self.drop_hunter_thread = threading.Thread(
+                    target=self.twitch.drop_hunter.run, daemon=True
+                )
+                self.drop_hunter_thread.name = "Drop hunter"
+                self.drop_hunter_thread.start()
 
             self.minute_watcher_thread = threading.Thread(
                 target=self.twitch.send_minute_watched_events,

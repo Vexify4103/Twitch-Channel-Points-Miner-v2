@@ -57,6 +57,7 @@ class Discord(object):
         "CHAT_MENTION": "Chat Mention",
         "JOIN_RAID": "Joined Raid",
         "MINER_AUTH": "Miner Login",
+        "DROP_HUNT": "Drop Hunt",
     }
 
     COLORS = {
@@ -79,6 +80,7 @@ class Discord(object):
         "CHAT_MENTION": 0x5865F2,
         "JOIN_RAID": 0xEB459E,
         "MINER_AUTH": 0xED4245,
+        "DROP_HUNT": 0xEB459E,
     }
 
     # Sent even when not listed in `events`: the user must always hear about these.

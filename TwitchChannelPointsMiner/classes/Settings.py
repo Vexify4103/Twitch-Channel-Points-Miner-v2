@@ -47,6 +47,7 @@ class Events(Enum):
     DROP_STATUS = auto()
     CHAT_MENTION = auto()
     MINER_AUTH = auto()
+    DROP_HUNT = auto()
 
     def __str__(self):
         return self.name

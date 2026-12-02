@@ -75,6 +75,7 @@ class Twitch(object):
         "last_watch_loop",
         "last_offline_poll",
         "auth_monitor",
+        "drop_hunter",
     ]
 
     def __init__(self, username, user_agent, password=None):
@@ -97,6 +98,7 @@ class Twitch(object):
         self.last_watch_loop = time.time()
         self.last_offline_poll = 0
         self.auth_monitor = AuthMonitor(self.__auth_alert)
+        self.drop_hunter = None
         self.twilight_build_id_pattern = re.compile(
             r'window\.__twilightBuildID\s*=\s*"([0-9a-fA-F]{8}-[0-9a-fA-F]{4}-[0-9a-fA-F]{4}-[0-9a-fA-F]{4}-[0-9a-fA-F]{12})"'
         )
@@ -425,10 +427,16 @@ class Twitch(object):
             except Exception:
                 logger.debug(f"Offline poll failed for {streamer}", exc_info=True)
 
-    def send_minute_watched_events(self, streamers, priority, chunk_size=3):
+    def send_minute_watched_events(self, configured_streamers, priority, chunk_size=3):
         while self.running:
             self.last_watch_loop = time.time()
             try:
+                # The drop hunter's extra channels are added for this round only.
+                streamers = list(configured_streamers)
+                if self.drop_hunter is not None:
+                    streamers += [
+                        s for s in self.drop_hunter.extra_streamers() if s not in streamers
+                    ]
                 self.poll_offline_streamers(streamers)
 
                 streamers_index = [
@@ -453,6 +461,11 @@ class Twitch(object):
                 """
                 max_watch_amount = 2
                 streamers_watching = set()
+                # Hunter channels are only watched through the DROPS priority.
+                all_online_index = streamers_index
+                streamers_index = [
+                    i for i in all_online_index if not streamers[i].is_drop_hunter
+                ]
 
                 def remaining_watch_amount():
                     return max_watch_amount - len(streamers_watching)
@@ -512,6 +525,22 @@ class Twitch(object):
                                 streamers_watching.add(index)
                                 if remaining_watch_amount() <= 0:
                                     break
+
+                    elif prior == Priority.DROPS and self.drop_hunter is not None:
+                        # Soonest-ending campaign first, one channel per campaign.
+                        slots = self.drop_hunter.settings.slots
+                        for campaign in list(self.drop_hunter.plan):
+                            if slots <= 0 or remaining_watch_amount() <= 0:
+                                break
+                            if campaign.streamer not in streamers:
+                                continue
+                            index = streamers.index(campaign.streamer)
+                            if index not in all_online_index:
+                                continue
+                            if index in streamers_watching:
+                                continue  # already watched for another reason
+                            streamers_watching.add(index)
+                            slots -= 1
 
                     elif prior == Priority.DROPS:
                         for index in streamers_index:

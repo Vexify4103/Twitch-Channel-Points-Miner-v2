@@ -8,6 +8,7 @@ from TwitchChannelPointsMiner import TwitchChannelPointsMiner
 from TwitchChannelPointsMiner.logger import LoggerSettings, ColorPalette
 from TwitchChannelPointsMiner.classes.Chat import ChatPresence
 from TwitchChannelPointsMiner.classes.Discord import Discord
+from TwitchChannelPointsMiner.classes.DropHunter import DropHunterSettings
 from TwitchChannelPointsMiner.classes.Settings import Priority, Events, FollowersOrder
 from TwitchChannelPointsMiner.classes.entities.Bet import (
     Strategy,
@@ -57,6 +58,21 @@ twitch_miner = TwitchChannelPointsMiner(
         Priority.SUBSCRIBED,        # 4. Gifted/Prime subs count toward the points multiplier
         Priority.ORDER,             # 5. Fall back to array order below
     ],
+    # Drops: find live channels for these games and watch the campaign that ends first.
+    drop_hunter=DropHunterSettings(
+        games=[
+            "Overwatch",
+            "Rainbow Six Siege",
+            "Dead by Daylight",
+            "Sea of Thieves",
+            "League of Legends",
+            "Fortnite",
+            "Star Citizen",
+            "VALORANT",
+        ],
+        slots=1,        # Drops use at most one of the two watch slots
+        interval=600,   # Rescan every 10 minutes
+    ),
     enable_analytics=False,
     disable_ssl_cert_verification=False,
     disable_at_in_nickname=False,
@@ -86,6 +102,7 @@ twitch_miner = TwitchChannelPointsMiner(
                 Events.BET_LOSE,
                 Events.BONUS_CLAIM,
                 Events.DROP_CLAIM,
+                Events.DROP_HUNT,
                 Events.GAIN_FOR_RAID,
                 Events.GAIN_FOR_CLAIM,
                 Events.GAIN_FOR_WATCH,

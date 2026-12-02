@@ -88,6 +88,7 @@ class Streamer(object):
         "history",
         "streamer_url",
         "mutex",
+        "is_drop_hunter",
     ]
 
     def __init__(self, username, settings=None):
@@ -113,6 +114,8 @@ class Streamer(object):
         self.streamer_url = f"{URL}/{self.username}"
 
         self.mutex = Lock()
+        # Added by the drop hunter, not by the user: watched only for drops.
+        self.is_drop_hunter = False
 
     def __repr__(self):
         return f"Streamer(username={self.username}, channel_points={_millify(self.channel_points)})"
@@ -133,10 +136,11 @@ class Streamer(object):
 
         logger.info(
             f"{self} is Offline!",
-            extra={
-                "emoji": ":sleeping:",
-                "event": Events.STREAMER_OFFLINE,
-            },
+            extra=(
+                {"emoji": ":sleeping:"}
+                if self.is_drop_hunter
+                else {"emoji": ":sleeping:", "event": Events.STREAMER_OFFLINE}
+            ),
         )
 
     def set_online(self):
@@ -149,10 +153,11 @@ class Streamer(object):
 
         logger.info(
             f"{self} is Online!",
-            extra={
-                "emoji": ":partying_face:",
-                "event": Events.STREAMER_ONLINE,
-            },
+            extra=(
+                {"emoji": ":partying_face:"}
+                if self.is_drop_hunter
+                else {"emoji": ":partying_face:", "event": Events.STREAMER_ONLINE}
+            ),
         )
 
     def print_history(self):
