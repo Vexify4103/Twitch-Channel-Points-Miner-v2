@@ -22,6 +22,7 @@ from typing import Dict, Any
 # from base64 import urlsafe_b64decode
 # from datetime import datetime
 
+from TwitchChannelPointsMiner.classes.AuthMonitor import AuthMonitor
 from TwitchChannelPointsMiner.classes.entities.Campaign import Campaign
 from TwitchChannelPointsMiner.classes.entities.CommunityGoal import CommunityGoal
 from TwitchChannelPointsMiner.classes.entities.Drop import Drop
@@ -55,6 +56,7 @@ JsonType = Dict[str, Any]
 REQUEST_TIMEOUT = (5, 20)
 CLIENT_VERSION_TTL = 3600
 OFFLINE_POLL_INTERVAL = 300
+LOGGED_OUT_SLEEP = 600  # while logged out, try once every 10 minutes instead of nonstop
 
 
 class Twitch(object):
@@ -72,6 +74,7 @@ class Twitch(object):
         "twilight_build_id_pattern",
         "last_watch_loop",
         "last_offline_poll",
+        "auth_monitor",
     ]
 
     def __init__(self, username, user_agent, password=None):
@@ -93,6 +96,7 @@ class Twitch(object):
         self.client_version_checked_at = 0
         self.last_watch_loop = time.time()
         self.last_offline_poll = 0
+        self.auth_monitor = AuthMonitor(self.__auth_alert)
         self.twilight_build_id_pattern = re.compile(
             r'window\.__twilightBuildID\s*=\s*"([0-9a-fA-F]{8}-[0-9a-fA-F]{4}-[0-9a-fA-F]{4}-[0-9a-fA-F]{4}-[0-9a-fA-F]{12})"'
         )
@@ -287,6 +291,11 @@ class Twitch(object):
             )
             self.__chuncked_sleep(random_sleep * 60, chunk_size=chunk_size)
 
+    @staticmethod
+    def __auth_alert(message, logged_out):
+        log = logger.error if logged_out else logger.info
+        log(message, extra={"event": Events.MINER_AUTH})
+
     def post_gql_request(self, json_data):
         try:
             response = requests.post(
@@ -306,7 +315,15 @@ class Twitch(object):
             logger.debug(
                 f"Data: {json_data}, Status code: {response.status_code}, Content: {response.text}"
             )
-            return response.json()
+            body = response.json()
+            try:
+                if AuthMonitor.is_auth_error(response.status_code, body):
+                    self.auth_monitor.record(False)
+                elif response.status_code == 200:
+                    self.auth_monitor.record(True)
+            except Exception:
+                logger.debug("Auth monitor failed", exc_info=True)
+            return body
         except requests.exceptions.RequestException as e:
             logger.error(
                 f"Error with GQLOperations ({json_data['operationName']}): {e}"
@@ -519,6 +536,17 @@ class Twitch(object):
 
                 streamers_watching = list(streamers_watching)[:max_watch_amount]
 
+                if self.auth_monitor.logged_out:
+                    # Nothing works until someone logs in again; don't hammer Twitch.
+                    # Sleep in slices and refresh the heartbeat so the watchdog
+                    # doesn't kill the process for being idle.
+                    for _ in range(LOGGED_OUT_SLEEP // 60):
+                        if not self.running:
+                            break
+                        self.last_watch_loop = time.time()
+                        self.__chuncked_sleep(60, chunk_size=chunk_size)
+                    self.last_watch_loop = time.time()
+
                 for index in streamers_watching:
                     # next_iteration = time.time() + 60 / len(streamers_watching)
                     next_iteration = time.time() + 20 / len(streamers_watching)
@@ -696,10 +724,12 @@ class Twitch(object):
                     except requests.exceptions.Timeout as e:
                         logger.error(
                             f"Error while trying to send minute watched: {e}")
-
-                    self.__chuncked_sleep(
-                        next_iteration - time.time(), chunk_size=chunk_size
-                    )
+                    finally:
+                        # Also runs after `continue`, so a failing request can't
+                        # turn this into a tight loop.
+                        self.__chuncked_sleep(
+                            next_iteration - time.time(), chunk_size=chunk_size
+                        )
 
                 if streamers_watching == []:
                     # self.__chuncked_sleep(60, chunk_size=chunk_size)

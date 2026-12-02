@@ -343,7 +343,19 @@ class TwitchLogin(object):
     def __set_user_id(self):
         json_data = copy.deepcopy(GQLOperations.GetIDFromLogin)
         json_data["variables"]["login"] = self.username
-        response = self.session.post(GQLOperations.url, json=json_data)
+        # Retry: right after the TV login a network hiccup here used to crash
+        # the miner and throw away the fresh token.
+        for attempt in range(5):
+            try:
+                response = self.session.post(
+                    GQLOperations.url, json=json_data, timeout=(5, 20)
+                )
+                break
+            except requests.exceptions.RequestException as e:
+                if attempt == 4:
+                    raise
+                logger.warning(f"Login check failed ({e}); retrying in 10s")
+                sleep(10)
 
         if response.status_code == 200:
             json_response = response.json()

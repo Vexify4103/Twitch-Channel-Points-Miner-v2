@@ -56,6 +56,7 @@ class Discord(object):
         "BET_FAILED": "Prediction Error",
         "CHAT_MENTION": "Chat Mention",
         "JOIN_RAID": "Joined Raid",
+        "MINER_AUTH": "Miner Login",
     }
 
     COLORS = {
@@ -77,14 +78,18 @@ class Discord(object):
         "BET_FAILED": 0xED4245,
         "CHAT_MENTION": 0x5865F2,
         "JOIN_RAID": 0xEB459E,
+        "MINER_AUTH": 0xED4245,
     }
+
+    # Sent even when not listed in `events`: the user must always hear about these.
+    ALWAYS_SEND = {"MINER_AUTH"}
 
     def __init__(self, webhook_api: str, events: list):
         self.webhook_api = webhook_api
         self.events = [str(e) for e in events]
 
     def send(self, message: str, event: Events) -> None:
-        if str(event) not in self.events:
+        if str(event) not in self.events and str(event) not in self.ALWAYS_SEND:
             return
 
         payload = self._build_payload(message, event)
