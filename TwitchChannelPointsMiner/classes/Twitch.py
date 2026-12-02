@@ -76,6 +76,7 @@ class Twitch(object):
         "last_offline_poll",
         "auth_monitor",
         "drop_hunter",
+        "claimed_drop_instances",
     ]
 
     def __init__(self, username, user_agent, password=None):
@@ -99,6 +100,9 @@ class Twitch(object):
         self.last_offline_poll = 0
         self.auth_monitor = AuthMonitor(self.__auth_alert)
         self.drop_hunter = None
+        # Twitch keeps listing some claimed drops as claimable (e.g. when the
+        # game account isn't linked); claim each one once per session.
+        self.claimed_drop_instances = set()
         self.twilight_build_id_pattern = re.compile(
             r'window\.__twilightBuildID\s*=\s*"([0-9a-fA-F]{8}-[0-9a-fA-F]{4}-[0-9a-fA-F]{4}-[0-9a-fA-F]{4}-[0-9a-fA-F]{12})"'
         )
@@ -1035,8 +1039,13 @@ class Twitch(object):
                     for drop_dict in campaign["timeBasedDrops"]:
                         drop = Drop(drop_dict)
                         drop.update(drop_dict["self"])
-                        if drop.is_claimable is True:
+                        if (
+                            drop.is_claimable is True
+                            and drop.drop_instance_id not in self.claimed_drop_instances
+                        ):
                             drop.is_claimed = self.claim_drop(drop)
+                            if drop.is_claimed:
+                                self.claimed_drop_instances.add(drop.drop_instance_id)
                             time.sleep(random.uniform(5, 10))
 
     def sync_campaigns(self, streamers, chunk_size=3):
