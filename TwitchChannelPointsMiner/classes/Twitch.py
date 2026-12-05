@@ -77,6 +77,7 @@ class Twitch(object):
         "auth_monitor",
         "drop_hunter",
         "claimed_drop_instances",
+        "last_watching",
     ]
 
     def __init__(self, username, user_agent, password=None):
@@ -103,6 +104,7 @@ class Twitch(object):
         # Twitch keeps listing some claimed drops as claimable (e.g. when the
         # game account isn't linked). Retry those once an hour, not every scan.
         self.claimed_drop_instances = {}  # drop instance id -> last claim time
+        self.last_watching = None
         self.twilight_build_id_pattern = re.compile(
             r'window\.__twilightBuildID\s*=\s*"([0-9a-fA-F]{8}-[0-9a-fA-F]{4}-[0-9a-fA-F]{4}-[0-9a-fA-F]{4}-[0-9a-fA-F]{12})"'
         )
@@ -568,6 +570,10 @@ class Twitch(object):
                         streamers_watching.update(streamers_with_multiplier[:remaining_watch_amount()])
 
                 streamers_watching = list(streamers_watching)[:max_watch_amount]
+                names = sorted(streamers[i].username for i in streamers_watching)
+                if names != self.last_watching:
+                    self.last_watching = names
+                    logger.info(f"Now watching: {', '.join(names) or 'nobody'}")
 
                 if self.auth_monitor.logged_out:
                     # Nothing works until someone logs in again; don't hammer Twitch.
