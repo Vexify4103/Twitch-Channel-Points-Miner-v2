@@ -30,6 +30,11 @@ from TwitchChannelPointsMiner.constants import GQLOperations
 
 logger = logging.getLogger(__name__)
 
+# A campaign watched this long without any progress is skipped for a while:
+# Twitch sometimes lists drops on a channel that you can't earn there.
+STALL_AFTER = 25 * 60
+STALL_SKIP = 2 * 3600
+
 DIRECTORY_QUERY = """query DropHunterDirectory($name: String!, $first: Int!) {
   game(name: $name) {
     id
@@ -129,6 +134,8 @@ class DropHunter(object):
         self.plan = []  # ranked CampaignPlan list, read by the minute watcher
         self.warned_unlinked = set()
         self.last_top = None
+        self.watch_track = {}  # campaign id -> (watching since, progress then)
+        self.stalled = {}  # campaign id -> skip until (time.time())
 
     # ---- read by the minute watcher -------------------------------------
 
@@ -174,7 +181,10 @@ class DropHunter(object):
                         campaigns[raw["id"]] = campaign
                     campaign.channels.append((login, channel_id, viewers))
 
-        ranked = rank(list(campaigns.values()), now)
+        ranked = [
+            c for c in rank(list(campaigns.values()), now)
+            if self.stalled.get(c.id, 0) <= time.time()
+        ]
         previous = {p.id: p.streamer for p in self.plan}
         for campaign in ranked:
             campaign.streamer = self.pick_channel(campaign, previous.get(campaign.id))
@@ -190,10 +200,37 @@ class DropHunter(object):
                     extra={"emoji": ":link:", "event": Events.DROP_STATUS},
                 )
 
-        self.plan = ranked
+        self.plan = self.check_stalls(ranked, now)
         self.report(now)
         # Pending rewards (e.g. 30/30 watched) are claimed right away.
         self.twitch.claim_all_drops_from_inventory()
+
+    def check_stalls(self, ranked, now):
+        """Drop campaigns that earned nothing while being watched."""
+        watching = set(self.twitch.last_watching or [])
+        keep = []
+        for campaign in ranked:
+            progress = max((d.watched for d in campaign.drops), default=0)
+            if campaign.streamer.username not in watching:
+                self.watch_track.pop(campaign.id, None)
+                keep.append(campaign)
+                continue
+            since, before = self.watch_track.get(campaign.id, (time.time(), progress))
+            if progress > before:
+                since, before = time.time(), progress
+            self.watch_track[campaign.id] = (since, before)
+            if time.time() - since < STALL_AFTER:
+                keep.append(campaign)
+                continue
+            self.watch_track.pop(campaign.id, None)
+            self.stalled[campaign.id] = time.time() + STALL_SKIP
+            logger.warning(
+                f"Drop hunter: {campaign.game} '{campaign.name}' earned nothing in "
+                f"{STALL_AFTER // 60} min on {campaign.streamer.username} "
+                "(Twitch may show it as unavailable). Skipping it for 2h.",
+                extra={"emoji": ":warning:", "event": Events.DROP_HUNT},
+            )
+        return keep
 
     def report(self, now):
         if not self.plan:

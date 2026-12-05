@@ -539,9 +539,14 @@ class Twitch(object):
                             if slots <= 0 or remaining_watch_amount() <= 0:
                                 break
                             if campaign.streamer not in streamers:
+                                logger.debug(f"Drop slot: {campaign.streamer} not in list")
                                 continue
                             index = streamers.index(campaign.streamer)
                             if index not in all_online_index:
+                                logger.debug(
+                                    f"Drop slot skip {campaign.streamer.username}: online={campaign.streamer.is_online} "
+                                    f"online_at={int(time.time() - campaign.streamer.online_at)}s ago"
+                                )
                                 continue
                             if index in streamers_watching:
                                 continue  # already watched for another reason
