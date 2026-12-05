@@ -46,8 +46,23 @@ class Stream(object):
 
         self.init_watch_streak()
 
-    def encode_payload(self) -> dict:
-        json_event = json.dumps(self.payload, separators=(",", ":"))
+    def encode_payload(self, with_game: bool = True) -> dict:
+        payload = self.payload
+        if not with_game:
+            # Without the game, this minute counts for channel points only and
+            # doesn't take over the account's single drop session.
+            payload = [
+                {
+                    **event,
+                    "properties": {
+                        k: v
+                        for k, v in event["properties"].items()
+                        if k not in ("game", "game_id")
+                    },
+                }
+                for event in payload
+            ]
+        json_event = json.dumps(payload, separators=(",", ":"))
         return {"data": (b64encode(json_event.encode("utf-8"))).decode("utf-8")}
 
     def update(self, broadcast_id, title, game, tags, viewers_count):

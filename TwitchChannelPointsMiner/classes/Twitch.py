@@ -575,6 +575,19 @@ class Twitch(object):
                         streamers_watching.update(streamers_with_multiplier[:remaining_watch_amount()])
 
                 streamers_watching = list(streamers_watching)[:max_watch_amount]
+
+                # Twitch credits drops to one channel at a time. Only the drop
+                # hunter's target sends the game; others earn channel points only.
+                drop_targets = None
+                if self.drop_hunter is not None:
+                    drop_targets = set()
+                    for campaign in list(self.drop_hunter.plan):
+                        if len(drop_targets) >= self.drop_hunter.settings.slots:
+                            break
+                        if campaign.streamer in streamers:
+                            index = streamers.index(campaign.streamer)
+                            if index in streamers_watching:
+                                drop_targets.add(index)
                 names = sorted(streamers[i].username for i in streamers_watching)
                 if names != self.last_watching:
                     self.last_watching = names
@@ -696,7 +709,9 @@ class Twitch(object):
                         ##################################
                         response = requests.post(
                             streamers[index].stream.spade_url,
-                            data=streamers[index].stream.encode_payload(),
+                            data=streamers[index].stream.encode_payload(
+                                with_game=drop_targets is None or index in drop_targets
+                            ),
                             headers={"User-Agent": self.user_agent},
                             # timeout=60,
                             timeout=20,
