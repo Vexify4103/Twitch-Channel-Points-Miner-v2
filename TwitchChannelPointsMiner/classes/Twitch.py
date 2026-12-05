@@ -78,6 +78,7 @@ class Twitch(object):
         "drop_hunter",
         "claimed_drop_instances",
         "last_watching",
+        "segment_watcher",
     ]
 
     def __init__(self, username, user_agent, password=None):
@@ -105,6 +106,7 @@ class Twitch(object):
         # game account isn't linked). Retry those once an hour, not every scan.
         self.claimed_drop_instances = {}  # drop instance id -> last claim time
         self.last_watching = None
+        self.segment_watcher = None
         self.twilight_build_id_pattern = re.compile(
             r'window\.__twilightBuildID\s*=\s*"([0-9a-fA-F]{8}-[0-9a-fA-F]{4}-[0-9a-fA-F]{4}-[0-9a-fA-F]{4}-[0-9a-fA-F]{12})"'
         )
@@ -588,6 +590,20 @@ class Twitch(object):
                             index = streamers.index(campaign.streamer)
                             if index in streamers_watching:
                                 drop_targets.add(index)
+                    if drop_targets and self.drop_hunter.settings.exclusive:
+                        streamers_watching = list(drop_targets)
+
+                # Drop credit needs the video stream to be loaded (see SegmentWatcher).
+                if self.segment_watcher is not None:
+                    if drop_targets is not None:
+                        targets = [streamers[i] for i in drop_targets]
+                    else:
+                        targets = [
+                            streamers[i]
+                            for i in streamers_watching
+                            if streamers[i].drops_condition()
+                        ]
+                    self.segment_watcher.set_targets(targets)
                 names = sorted(streamers[i].username for i in streamers_watching)
                 if names != self.last_watching:
                     self.last_watching = names

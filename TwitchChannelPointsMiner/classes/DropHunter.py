@@ -56,6 +56,8 @@ class DropHunterSettings:
     interval: int = 600
     # Live drop streams to look at per game.
     channels_per_game: int = 5
+    # Watch only the drop channel while one is live (no second channel).
+    exclusive: bool = False
 
 
 @dataclass

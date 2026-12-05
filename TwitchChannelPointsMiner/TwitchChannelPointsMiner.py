@@ -345,6 +345,10 @@ class TwitchChannelPointsMiner:
                 self.drop_hunter_thread.name = "Drop hunter"
                 self.drop_hunter_thread.start()
 
+            from TwitchChannelPointsMiner.classes import SegmentWatcher
+
+            self.twitch.segment_watcher = SegmentWatcher.start(self.twitch)
+
             self.minute_watcher_thread = threading.Thread(
                 target=self.twitch.send_minute_watched_events,
                 args=(self.streamers, self.priority),
