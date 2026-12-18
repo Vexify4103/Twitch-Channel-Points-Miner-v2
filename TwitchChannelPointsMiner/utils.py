@@ -156,7 +156,10 @@ def internet_connection_available(host="8.8.8.8", port=53, timeout=3):
 
 
 def percentage(a, b):
-    return 0 if a == 0 else int((a / b) * 100)
+    if a == 0:
+        return 0
+    # Some drops require 0 minutes: any progress means they are complete.
+    return 100 if b == 0 else int((a / b) * 100)
 
 
 def create_chunks(lst, n):

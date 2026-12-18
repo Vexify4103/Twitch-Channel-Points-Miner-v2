@@ -7,6 +7,9 @@ this client, so the old campaign sync sees nothing. These sources still work:
 - the campaigns a channel offers (DropsHighlightService_AvailableDrops),
 - the user's inventory (progress of campaigns already started, claimed rewards).
 
+A channel's list can leave out campaigns that do earn there, so started
+campaigns from the inventory are matched with the game's live channels too.
+
 Every `interval` seconds the hunter looks at the top live drop streams of each
 wanted game, collects their campaigns, works out how many minutes are still
 needed, and ranks the campaigns by end time: the campaign that ends first and
@@ -163,7 +166,7 @@ class DropHunter(object):
 
     def cycle(self):
         now = datetime.now(timezone.utc)
-        progress, claimed_benefits, linked = self.read_inventory()
+        progress, claimed_benefits, linked, started = self.read_inventory()
 
         campaigns = {}
         for game in self.settings.games:
@@ -182,6 +185,9 @@ class DropHunter(object):
                             continue
                         campaigns[raw["id"]] = campaign
                     campaign.channels.append((login, channel_id, viewers))
+            self.add_started_campaigns(
+                campaigns, started, canonical, channels, progress, claimed_benefits
+            )
 
         ranked = [
             c for c in rank(list(campaigns.values()), now)
@@ -206,6 +212,28 @@ class DropHunter(object):
         self.report(now)
         # Pending rewards (e.g. 30/30 watched) are claimed right away.
         self.twitch.claim_all_drops_from_inventory()
+
+    def add_started_campaigns(
+        self, campaigns, started, game, channels, progress, claimed_benefits
+    ):
+        """Add active inventory campaigns of this game that no channel listed."""
+        for raw in started:
+            if raw["id"] in campaigns or raw.get("status") != "ACTIVE":
+                continue
+            if ((raw.get("game") or {}).get("name") or "").lower() != game.lower():
+                continue
+            # Empty list: every channel streaming the game counts.
+            allowed = {
+                str(channel.get("id"))
+                for channel in (raw.get("allow") or {}).get("channels") or []
+            }
+            usable = [c for c in channels if not allowed or str(c[1]) in allowed]
+            if not usable:
+                continue
+            campaign = self.build_campaign(raw, progress, claimed_benefits)
+            if campaign is not None:
+                campaign.channels = usable
+                campaigns[campaign.id] = campaign
 
     def check_stalls(self, ranked, now):
         """Drop campaigns that earned nothing while being watched."""
@@ -305,11 +333,12 @@ class DropHunter(object):
     # ---- Twitch data ------------------------------------------------------
 
     def read_inventory(self):
-        """Returns ({drop_id: (watched, claimed)}, {benefit_id: awarded_at}, {campaign_id: linked})."""
+        """Returns ({drop_id: (watched, claimed)}, {benefit_id: awarded_at}, {campaign_id: linked}, [raw campaigns])."""
         response = self.twitch.post_gql_request(GQLOperations.Inventory)
         inventory = (((response or {}).get("data") or {}).get("currentUser") or {}).get("inventory") or {}
         progress, linked = {}, {}
-        for campaign in inventory.get("dropCampaignsInProgress") or []:
+        started = inventory.get("dropCampaignsInProgress") or []
+        for campaign in started:
             linked[campaign["id"]] = (campaign.get("self") or {}).get("isAccountConnected")
             for drop in campaign.get("timeBasedDrops") or []:
                 me = drop.get("self") or {}
@@ -320,7 +349,7 @@ class DropHunter(object):
         claimed_benefits = {}
         for reward in inventory.get("gameEventDrops") or []:
             claimed_benefits[reward["id"]] = parse_time(reward.get("lastAwardedAt"))
-        return progress, claimed_benefits, linked
+        return progress, claimed_benefits, linked, started
 
     def live_drop_channels(self, game):
         response = self.twitch.post_gql_request(
